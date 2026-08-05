@@ -21,10 +21,13 @@ async def init_db(pool):
             """
         )
         # Migration safety: older versions of this bot used different
-        # columns (e.g. "embedding"). Add what we need now if missing,
-        # and make it nullable-safe by not requiring NOT NULL upfront.
+        # columns. Add what we need now, and remove old leftover
+        # columns/constraints that would otherwise block inserts.
         await conn.execute(
             "ALTER TABLE people ADD COLUMN IF NOT EXISTS face_token TEXT"
+        )
+        await conn.execute(
+            "ALTER TABLE people DROP COLUMN IF EXISTS embedding"
         )
 
 
