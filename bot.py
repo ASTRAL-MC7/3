@@ -116,25 +116,32 @@ async def handle_video_note(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        face_token, confidence, thresholds = await search_face(frame_jpeg)
+        candidates, thresholds = await search_face(frame_jpeg)
     except Exception as e:
         logger.error(f"Face++ search error: {e}")
         await status_msg.edit_text("⚠️ Something went wrong talking to the face API. Try again.")
         return
 
-    if face_token is None:
+    if not candidates:
         await status_msg.edit_text("❌ No face detected. Try again with better lighting/angle.")
         return
 
     threshold = thresholds.get("1e-5", DEFAULT_CONFIDENCE_THRESHOLD)
-    logger.info(f"Face++ search: confidence={confidence}, threshold={threshold}")
-
-    if confidence is None or confidence < threshold:
-        await status_msg.edit_text("❌ Face not recognized.")
-        return
+    logger.info(f"Face++ search candidates: {candidates}, threshold={threshold}")
 
     pool = context.bot_data["pool"]
-    name = await get_name_by_face_token(pool, face_token)
+
+    # Walk candidates best-to-worst; skip any that clear the confidence
+    # bar but have no matching row in our DB (orphaned/duplicate faces
+    # from a past failed enrollment).
+    name = None
+    for face_token, confidence in candidates:
+        if confidence < threshold:
+            break  # results are sorted by confidence, so nothing further will match
+        matched_name = await get_name_by_face_token(pool, face_token)
+        if matched_name:
+            name = matched_name
+            break
 
     if not name:
         await status_msg.edit_text("❌ Face not recognized.")
