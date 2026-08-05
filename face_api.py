@@ -7,6 +7,7 @@ tuning needed.
 Get your free API_KEY / API_SECRET at https://console.faceplusplus.com
 """
 import os
+import asyncio
 import cv2
 import httpx
 
@@ -22,23 +23,35 @@ FACESET_OUTER_ID = "employee_faceset"
 _faceset_ready = False
 
 
-async def _post(client, path, data, files=None):
-    resp = await client.post(
-        f"{BASE_URL}{path}",
-        data={"api_key": API_KEY, "api_secret": API_SECRET, **data},
-        files=files,
-        timeout=30,
-    )
-    try:
-        result = resp.json()
-    except Exception:
-        raise RuntimeError(
-            f"Face++ returned a non-JSON response on {path} "
-            f"(status {resp.status_code}): {resp.text[:200]}"
+async def _post(client, path, data, files=None, retries=4):
+    last_error = None
+    for attempt in range(retries):
+        resp = await client.post(
+            f"{BASE_URL}{path}",
+            data={"api_key": API_KEY, "api_secret": API_SECRET, **data},
+            files=files,
+            timeout=30,
         )
-    if "error_message" in result:
-        raise RuntimeError(f"Face++ error on {path}: {result['error_message']}")
-    return result
+        try:
+            result = resp.json()
+        except Exception:
+            raise RuntimeError(
+                f"Face++ returned a non-JSON response on {path} "
+                f"(status {resp.status_code}): {resp.text[:200]}"
+            )
+
+        error = result.get("error_message")
+        if not error:
+            return result
+
+        last_error = error
+        if "CONCURRENCY_LIMIT_EXCEEDED" in error and attempt < retries - 1:
+            # Free-tier shared queue is briefly busy — back off and retry.
+            await asyncio.sleep(1.5 * (attempt + 1))
+            continue
+        raise RuntimeError(f"Face++ error on {path}: {error}")
+
+    raise RuntimeError(f"Face++ error on {path} after {retries} attempts: {last_error}")
 
 
 async def ensure_faceset_exists():
