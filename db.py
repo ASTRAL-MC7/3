@@ -16,10 +16,15 @@ async def init_db(pool):
             CREATE TABLE IF NOT EXISTS people (
                 id SERIAL PRIMARY KEY,
                 name TEXT NOT NULL,
-                face_token TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT now()
             )
             """
+        )
+        # Migration safety: older versions of this bot used different
+        # columns (e.g. "embedding"). Add what we need now if missing,
+        # and make it nullable-safe by not requiring NOT NULL upfront.
+        await conn.execute(
+            "ALTER TABLE people ADD COLUMN IF NOT EXISTS face_token TEXT"
         )
 
 
