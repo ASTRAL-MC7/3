@@ -95,28 +95,27 @@ async def enroll_face(image_bytes, name):
         return face_token
 
 
-async def search_face(image_bytes):
+async def search_face(image_bytes, result_count=5):
     """
     Searches one face image against the shared FaceSet.
-    Returns (face_token, confidence, thresholds) for the best match,
-    or (None, None, thresholds) if no face was found in the image.
-    `thresholds` is Face++'s own recommended cutoffs, e.g.
-    {"1e-3": 62.3, "1e-4": 69.1, "1e-5": 74.0}
+    Returns (list_of_(face_token, confidence), thresholds).
+    We return multiple candidates (not just the top one) because
+    orphaned/duplicate enrollments in the FaceSet can occasionally
+    outrank the "real" saved entry — the caller tries each in order
+    until one has a matching name in our own database.
     """
     async with httpx.AsyncClient() as client:
         result = await _post(
             client, "/facepp/v3/search", {
                 "outer_id": FACESET_OUTER_ID,
-                "return_result_count": 1,
+                "return_result_count": result_count,
             },
             files={"image_file": ("frame.jpg", image_bytes, "image/jpeg")},
         )
         results = result.get("results", [])
         thresholds = result.get("thresholds", {})
-        if not results:
-            return None, None, thresholds
-        top = results[0]
-        return top["face_token"], top["confidence"], thresholds
+        candidates = [(r["face_token"], r["confidence"]) for r in results]
+        return candidates, thresholds
 
 
 def extract_best_frame_as_jpeg(video_path, max_frames=8, frame_skip=3):
